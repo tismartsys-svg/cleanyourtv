@@ -13,6 +13,11 @@ final class UiFont {
     private UiFont() {}
 
     static Typeface get(Context context, int fontString) {
+        String chosen = FontChoice.current(context);
+        if (!FontChoice.DEFAULT.equals(chosen)) {
+            return FontChoice.face(context, chosen, fontString == R.string.font_medium ? 500
+                    : fontString == R.string.font_light ? 300 : fontString == R.string.font_extralight ? 200 : 400);
+        }
         Resources res = context.getResources();
         TypedValue value = new TypedValue();
         res.getValue(fontString, value, true);

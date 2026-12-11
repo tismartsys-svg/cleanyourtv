@@ -460,6 +460,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        FontChoice.install(this);
         setContentView(R.layout.activity_main);
         density = getResources().getDisplayMetrics().density;
         // config.xml, overlaid by config.json from a pushed theme (see Config and tools/theme.sh).
@@ -1109,6 +1110,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         super.onResume();
         resumed = true;
         inFront = true;
+        // Right after the launcher is updated, Android 11 on some TVs reads the theme from the replaced APK, fails,
+        // and builds Home as translucent: the app left behind stays drawn over it and Home looks dead until a
+        // reboot. Saying it is opaque repairs that; when it already is, this does nothing.
+        if (android.os.Build.VERSION.SDK_INT >= 30) setTranslucent(false);
         // A festival that started or ended while Home was in the background: rebuild with or without it.
         if (festive != festival.active(LocalDate.now())) {
             recreate();

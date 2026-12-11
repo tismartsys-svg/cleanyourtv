@@ -1,0 +1,1523 @@
+<!doctype html>
+<html lang="en">
+<head>
+<script>window.TV_RENDER_SCALE = 2; window.TV_COUNT = 10;
+window.TV_MIX = { spark: 6, comet: 2, jelly: 1, curly: 1 };  /* exact mix of the 10 lights */
+window.TV_JELLY_SPIN = 4;                    /* ring spin in rad/s (original 9) */
+window.TV_CURLY_SLOW = 0.5;                  /* scribble strands: speed and loop rate multiplier */
+window.TV_NEBULA_WHITE = 0.9;                /* 0 = original amber/rose, 1 = fully white */
+window.TV_FPS = 30;                          /* frame cap */
+window.TV_CAM_DIST = 1.5;                    /* follow distance multiplier */
+window.TV_NEBULA = 0.5;                      /* darker nebula: deep space */
+window.TV_CAM_MIN = 18; window.TV_CAM_MAX = 30;  /* seconds on each light */</script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="A WebGL recreation of the VoodooLights screensaver (1999–2000) by Sérgio Duarte.">
+<title>VoodooLights Revisited</title>
+<style>
+/* Layout: full-bleed WebGL void; a quiet caption bottom-left and one floating control-panel drawer bottom-right. Single dark world by choice. */
+:root {
+  --void: #000000;
+  --panel: rgba(10, 8, 20, 0.9);
+  --line: rgba(190, 170, 255, 0.18);
+  --ink: #ece7f6;
+  --mute: #9b93b3;
+  --pink: #ff5cb4;
+  --blue: #6f98ff;
+  --display: "Chakra Petch", "Eurostile", "Segoe UI", system-ui, sans-serif;
+  --mono: "Share Tech Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  color-scheme: dark;
+}
+html, body { height: 100%; }
+[hidden] { display: none !important; }
+body {
+  margin: 0;
+  overflow: hidden;
+  background: var(--void);
+  color: var(--ink);
+  font-family: var(--display);
+  font-size: 14px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+body.idle { cursor: none; }
+#gl { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: manipulation; }
+
+.hud {
+  position: fixed;
+  left: calc(20px + env(safe-area-inset-left, 0px));
+  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  right: calc(84px + env(safe-area-inset-right, 0px));
+  display: grid;
+  gap: 6px;
+  pointer-events: none;
+  transition: opacity 0.9s ease;
+  text-shadow: 0 0 10px #000, 0 0 2px #000;
+}
+.mark { margin: 0; font-weight: 600; font-size: 1.05rem; letter-spacing: 0.16em; text-transform: uppercase; }
+.mark span { color: var(--pink); }
+.mark small { font-size: 0.68rem; color: var(--mute); letter-spacing: 0.2em; margin-left: 0.6em; font-weight: 500; }
+.keys { margin: 0; font-family: var(--mono); font-size: 0.75rem; color: var(--mute); letter-spacing: 0.03em; display: flex; flex-wrap: wrap; gap: 4px 14px; }
+kbd { font-family: var(--mono); border: 1px solid var(--line); border-radius: 3px; padding: 0 0.35em; color: var(--ink); background: rgba(0,0,0,0.4); }
+.touch-only { display: none; }
+@media (hover: none) { .touch-only { display: inline; } .desk-only { display: none; } }
+
+.gear {
+  position: fixed;
+  right: calc(18px + env(safe-area-inset-right, 0px));
+  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  width: 46px; height: 46px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink);
+  display: grid; place-items: center;
+  cursor: pointer;
+  transition: opacity 0.9s ease, border-color 0.2s ease;
+}
+.gear:hover { border-color: var(--pink); }
+.gear svg { width: 20px; height: 20px; }
+body.idle .hud, body.idle .gear { opacity: 0; }
+body.hud-off .hud { opacity: 0; }
+
+button:focus-visible, input:focus-visible + span, input[type="range"]:focus-visible, a:focus-visible {
+  outline: 2px solid var(--blue); outline-offset: 2px;
+}
+
+.panel {
+  position: fixed;
+  right: calc(18px + env(safe-area-inset-right, 0px));
+  bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+  width: min(340px, calc(100vw - 36px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)));
+  max-height: calc(100% - 100px);
+  overflow-y: auto;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  display: grid;
+  gap: 18px;
+  padding: 16px 18px 18px;
+  box-sizing: border-box;
+}
+.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.panel-head h2 { margin: 0; font-size: 0.95rem; letter-spacing: 0.16em; text-transform: uppercase; font-weight: 600; }
+.icon-btn { background: none; border: 1px solid transparent; color: var(--mute); font-size: 1.3rem; line-height: 1; width: 32px; height: 32px; border-radius: 6px; cursor: pointer; }
+.icon-btn:hover { color: var(--ink); border-color: var(--line); }
+
+.group { display: grid; gap: 10px; }
+.group h3 { margin: 0; font-size: 0.68rem; letter-spacing: 0.18em; text-transform: uppercase; color: var(--mute); font-weight: 500; }
+.field { display: grid; gap: 4px; }
+.row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 0.85rem; }
+.row output { font-family: var(--mono); color: var(--ink); font-variant-numeric: tabular-nums; }
+input[type="range"] { width: 100%; margin: 0; accent-color: var(--pink); }
+
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip, .seg label { position: relative; cursor: pointer; }
+.chip input, .seg input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.chip span, .seg span {
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 0.8rem;
+  color: var(--mute);
+  transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+.chip input:checked + span, .seg input:checked + span { color: var(--ink); border-color: rgba(255, 92, 180, 0.65); background: rgba(255, 92, 180, 0.12); }
+.dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+.dot.spark { background: conic-gradient(#ff5c5c, #ffd65c, #5cff8a, #5cc8ff, #b05cff, #ff5c5c); }
+.dot.jelly { background: radial-gradient(circle, #ff6fc0 45%, #5a86ff 50%); }
+.dot.curly { background: #ff3b1f; box-shadow: 0 0 0 2px rgba(120, 255, 90, 0.35); }
+.dot.comet { background: radial-gradient(circle, #fff3d6 20%, #ff8a2a 70%); }
+.seg { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.panel-foot { display: grid; gap: 10px; border-top: 1px solid var(--line); padding-top: 14px; }
+.stats { font-family: var(--mono); font-size: 0.75rem; color: var(--mute); font-variant-numeric: tabular-nums; }
+.text-btn { justify-self: start; background: none; border: 1px solid var(--line); color: var(--ink); font: inherit; font-size: 0.8rem; padding: 6px 12px; border-radius: 6px; cursor: pointer; }
+.text-btn:hover { border-color: var(--pink); }
+.credit { margin: 0; font-size: 0.75rem; line-height: 1.5; color: var(--mute); }
+.repo { justify-self: start; font-family: var(--mono); font-size: 0.75rem; color: var(--ink); text-decoration: none; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; transition: border-color 0.15s ease; }
+.repo:hover { border-bottom-color: var(--pink); }
+
+.fallback { position: fixed; inset: 0; display: grid; place-items: center; text-align: center; padding: 24px; color: var(--mute); font-family: var(--mono); }
+
+@media (prefers-reduced-motion: reduce) {
+  .hud, .gear, .chip span, .seg span { transition: none; }
+}
+/* TV screensaver build: no captions or controls, rendered below native resolution. */
+.hud, .gear, .panel { display: none !important; }
+</style>
+</head>
+<body>
+<canvas id="gl" aria-label="VoodooLights screensaver animation"></canvas>
+
+<div class="hud" id="hud">
+  <p class="mark">Voodoo<span>Lights</span><small>revisited</small></p>
+  <p class="keys">
+    <span class="desk-only"><kbd>S</kbd> settings</span>
+    <span class="desk-only"><kbd>F</kbd> fullscreen</span>
+    <span class="desk-only"><kbd>Space</kbd> next light</span>
+    <span class="desk-only"><kbd>H</kbd> hide text</span>
+    <span class="touch-only">Tap to follow another light</span>
+  </p>
+</div>
+
+<button class="gear" id="gear" type="button" aria-label="Open settings" aria-controls="panel" aria-expanded="false">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+    <path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/>
+    <circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>
+  </svg>
+</button>
+
+<aside class="panel" id="panel" hidden aria-label="Screensaver settings">
+  <header class="panel-head">
+    <h2>Settings</h2>
+    <button class="icon-btn" id="close" type="button" aria-label="Close settings">×</button>
+  </header>
+
+  <section class="group">
+    <h3>Lights</h3>
+    <div class="field">
+      <label class="row" for="count"><span>Number of lights</span><output id="countOut" for="count">30</output></label>
+      <input type="range" id="count" min="4" max="40" step="1" value="30">
+    </div>
+    <div class="chips" role="group" aria-label="Light types">
+      <label class="chip"><input type="checkbox" id="kSpark" checked><span><i class="dot spark"></i>Sparks</span></label>
+      <label class="chip"><input type="checkbox" id="kJelly" checked><span><i class="dot jelly"></i>Jellyfish</span></label>
+      <label class="chip"><input type="checkbox" id="kCurly" checked><span><i class="dot curly"></i>Scribbles</span></label>
+      <label class="chip"><input type="checkbox" id="kComet" checked><span><i class="dot comet"></i>Comets</span></label>
+    </div>
+  </section>
+
+  <section class="group">
+    <h3>Motion</h3>
+    <div class="field">
+      <label class="row" for="speed"><span>Speed</span><output id="speedOut" for="speed">1.00×</output></label>
+      <input type="range" id="speed" min="0.25" max="2" step="0.05" value="1">
+    </div>
+    <div class="field">
+      <label class="row" for="trail"><span>Trail length</span><output id="trailOut" for="trail">1.80×</output></label>
+      <input type="range" id="trail" min="0.3" max="2" step="0.05" value="1.8">
+    </div>
+  </section>
+
+  <section class="group">
+    <h3>Camera</h3>
+    <div class="seg" role="radiogroup" aria-label="Camera">
+      <label><input type="radio" name="cam" id="camFollow" value="follow" checked><span>Follow a light</span></label>
+      <label><input type="radio" name="cam" id="camDrift" value="drift"><span>Drift around the swarm</span></label>
+    </div>
+  </section>
+
+  <section class="group">
+    <h3>Space</h3>
+    <div class="field">
+      <label class="row" for="glow"><span>Glow</span><output id="glowOut" for="glow">1.60</output></label>
+      <input type="range" id="glow" min="0.4" max="2" step="0.05" value="1.6">
+    </div>
+    <div class="field">
+      <label class="row" for="nebula"><span>Nebula</span><output id="nebulaOut" for="nebula">1.50</output></label>
+      <input type="range" id="nebula" min="0" max="2" step="0.05" value="1.5">
+    </div>
+    <div class="chips">
+      <label class="chip"><input type="checkbox" id="stars" checked><span>Stars</span></label>
+      <label class="chip"><input type="checkbox" id="dust" checked><span>Space dust</span></label>
+      <label class="chip"><input type="checkbox" id="glitter" checked><span>Glitter trails</span></label>
+    </div>
+  </section>
+
+  <footer class="panel-foot">
+    <div class="stats" id="stats">30 lights · 0 particles · 60 fps</div>
+    <button class="text-btn" id="reset" type="button">Reset to defaults</button>
+    <p class="credit">Fan recreation of VoodooLights (1999–2000) by Sérgio Duarte, rebuilt by eye from footage of the original. Not affiliated with its author.</p>
+    <a class="repo" href="https://github.com/jseaber/voodoolights-revisited" target="_blank" rel="noopener">GitHub repo <span aria-hidden="true">↗</span></a>
+  </footer>
+</aside>
+
+<script>
+'use strict';
+(() => {
+const $ = (id) => document.getElementById(id);
+const canvas = $('gl');
+const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance' });
+if (!gl) {
+  const d = document.createElement('div');
+  d.className = 'fallback';
+  d.textContent = 'This screensaver needs WebGL 2. Try a current version of Chrome, Firefox, Safari or Edge.';
+  document.body.appendChild(d);
+  return;
+}
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// ---------------------------------------------------------------- settings
+const DEFAULTS = { count: (window.TV_COUNT || 30), spark: true, jelly: true, curly: (window.TV_CURLY !== false), comet: true, speed: reduceMotion ? 0.6 : 1, trail: 1.8, cam: 'follow', glow: 1.6, nebula: (window.TV_NEBULA || 1.5), stars: true, dust: true, glitter: true };
+// bump the key whenever the defaults change, so saved settings from an older version don't mask them
+const STORE_KEY = 'voodoolights-settings-v3';
+let settings = { ...DEFAULTS };
+try { const s = JSON.parse(localStorage.getItem(STORE_KEY) || 'null'); if (s && typeof s === 'object') settings = { ...DEFAULTS, ...s }; } catch (e) {}
+const save = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(settings)); } catch (e) {} };
+
+// ---------------------------------------------------------------- helpers
+const rand = (a, b) => a + Math.random() * (b - a);
+const TAU = Math.PI * 2;
+function randUnit() {
+  const z = rand(-1, 1), a = rand(0, TAU), r = Math.sqrt(1 - z * z);
+  return [r * Math.cos(a), z, r * Math.sin(a)];
+}
+function randInBall(R) {
+  const u = randUnit(), r = R * Math.cbrt(Math.random());
+  return [u[0] * r, u[1] * r, u[2] * r];
+}
+function hsv(h, s, v, out) {
+  h = (((h % 360) + 360) % 360) / 60;
+  const i = Math.floor(h), f = h - i, p = v * (1 - s), q = v * (1 - s * f), t = v * (1 - s * (1 - f));
+  let r, g, b;
+  switch (i) {
+    case 0: r = v; g = t; b = p; break;
+    case 1: r = q; g = v; b = p; break;
+    case 2: r = p; g = v; b = t; break;
+    case 3: r = p; g = q; b = v; break;
+    case 4: r = t; g = p; b = v; break;
+    default: r = v; g = p; b = q;
+  }
+  out[0] = r; out[1] = g; out[2] = b;
+  return out;
+}
+function perspective(out, fovy, aspect, near, far) {
+  const f = 1 / Math.tan(fovy / 2), nf = 1 / (near - far);
+  out.fill(0);
+  out[0] = f / aspect; out[5] = f; out[10] = (far + near) * nf; out[11] = -1; out[14] = 2 * far * near * nf;
+  return out;
+}
+// view matrix + basis (right, up, back) written into basis[0..8]
+function lookAt(out, basis, eye, center, up) {
+  let zx = eye[0] - center[0], zy = eye[1] - center[1], zz = eye[2] - center[2];
+  let l = Math.hypot(zx, zy, zz) || 1; zx /= l; zy /= l; zz /= l;
+  let xx = up[1] * zz - up[2] * zy, xy = up[2] * zx - up[0] * zz, xz = up[0] * zy - up[1] * zx;
+  l = Math.hypot(xx, xy, xz) || 1; xx /= l; xy /= l; xz /= l;
+  const yx = zy * xz - zz * xy, yy = zz * xx - zx * xz, yz = zx * xy - zy * xx;
+  out[0] = xx; out[1] = yx; out[2] = zx; out[3] = 0;
+  out[4] = xy; out[5] = yy; out[6] = zy; out[7] = 0;
+  out[8] = xz; out[9] = yz; out[10] = zz; out[11] = 0;
+  out[12] = -(xx * eye[0] + xy * eye[1] + xz * eye[2]);
+  out[13] = -(yx * eye[0] + yy * eye[1] + yz * eye[2]);
+  out[14] = -(zx * eye[0] + zy * eye[1] + zz * eye[2]);
+  out[15] = 1;
+  basis[0] = xx; basis[1] = xy; basis[2] = xz; basis[3] = yx; basis[4] = yy; basis[5] = yz; basis[6] = zx; basis[7] = zy; basis[8] = zz;
+  return out;
+}
+function mul4(out, a, b) {
+  for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) {
+    let s = 0;
+    for (let k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k];
+    out[c * 4 + r] = s;
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- GL plumbing
+function compile(type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src); gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+  return s;
+}
+function program(vs, fs) {
+  const p = gl.createProgram();
+  gl.attachShader(p, compile(gl.VERTEX_SHADER, vs));
+  gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs));
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  const u = {};
+  const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+  for (let i = 0; i < n; i++) { const info = gl.getActiveUniform(p, i); u[info.name] = gl.getUniformLocation(p, info.name); }
+  return { p, u };
+}
+
+const FULLSCREEN_VS = `#version 300 es
+out vec2 v_ndc;
+void main() {
+  vec2 p = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0);
+  v_ndc = p;
+  gl_Position = vec4(p, 0.0, 1.0);
+}`;
+
+// Procedural nebula, baked once per session into a cube map.
+const BAKE_FS = `#version 300 es
+precision highp float;
+uniform int u_face;
+uniform float u_size;
+uniform vec3 u_seed;
+out vec4 o;
+float hash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float noise(vec3 x) {
+  vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(hash(i), hash(i + vec3(1,0,0)), f.x), mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y),
+             mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x), mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y), f.z);
+}
+float fbm(vec3 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 6; i++) { s += a * noise(p); p = p * 2.02 + vec3(3.1, 1.7, 5.3); a *= 0.5; } return s; }
+vec3 faceDir(vec2 st) {
+  float s = st.x, t = st.y;
+  if (u_face == 0) return vec3(1.0, -t, -s);
+  if (u_face == 1) return vec3(-1.0, -t, s);
+  if (u_face == 2) return vec3(s, 1.0, t);
+  if (u_face == 3) return vec3(s, -1.0, -t);
+  if (u_face == 4) return vec3(s, -t, 1.0);
+  return vec3(-s, -t, -1.0);
+}
+void main() {
+  vec2 st = gl_FragCoord.xy / u_size * 2.0 - 1.0;
+  vec3 d = normalize(faceDir(st));
+  vec3 p = d * 1.7 + u_seed;
+  vec3 q = vec3(fbm(p), fbm(p + vec3(5.2, 1.3, 2.8)), fbm(p + vec3(2.1, 7.7, 4.4)));
+  float n = fbm(p * 1.6 + q * 2.4);
+  float mask = smoothstep(0.36, 0.62, fbm(d * 0.9 + u_seed.zxy));
+  float dens = smoothstep(0.40, 0.72, n) * mask;
+  float lanes = smoothstep(0.50, 0.70, fbm(p * 3.5 + q * 4.0 + 11.0));
+  dens *= 1.0 - 0.7 * lanes;
+  float m = smoothstep(0.36, 0.64, fbm(p * 0.8 + u_seed.yzx + 7.0));
+  vec3 amber = vec3(0.50, 0.30, 0.17);
+  vec3 rose = vec3(0.40, 0.17, 0.38);
+  vec3 col = mix(amber, rose, m);
+  col = mix(col, vec3(0.22, 0.28, 0.22), smoothstep(0.58, 0.75, q.y) * 0.6);
+  col *= dens;
+  col += vec3(0.30, 0.22, 0.18) * dens * dens * dens;
+  { float lum = dot(col, vec3(0.299, 0.587, 0.114)); col = mix(col, vec3(lum * 1.35) * vec3(0.97, 0.99, 1.04), ${(window.TV_NEBULA_WHITE || 0).toFixed(3)}); }
+  col += vec3(0.020, 0.014, 0.026) * mask;
+  o = vec4(col, 1.0);
+}`;
+
+const SKY_FS = `#version 300 es
+precision highp float;
+in vec2 v_ndc;
+uniform samplerCube u_neb;
+uniform mat3 u_rot;
+uniform vec2 u_tan;
+uniform float u_k;
+out vec4 o;
+void main() {
+  vec3 d = normalize(u_rot * vec3(v_ndc * u_tan, -1.0));
+  o = vec4(texture(u_neb, d).rgb * u_k, 1.0);
+}`;
+
+const STAR_VS = `#version 300 es
+layout(location = 0) in vec3 a_dir;
+layout(location = 1) in vec4 a_col;
+uniform mat4 u_rp;
+uniform float u_px;
+out vec3 v_col;
+void main() {
+  vec4 c = u_rp * vec4(a_dir, 1.0);
+  c.z = 0.0;
+  gl_Position = c;
+  gl_PointSize = a_col.w * u_px;
+  v_col = a_col.rgb;
+}`;
+const STAR_FS = `#version 300 es
+precision mediump float;
+in vec3 v_col;
+uniform float u_k;
+out vec4 o;
+void main() {
+  vec2 c = gl_PointCoord * 2.0 - 1.0;
+  float r = dot(c, c);
+  float f = max(0.0, exp(-r * 2.5) - 0.082) / 0.918;
+  o = vec4(v_col * f * u_k, 1.0);
+}`;
+
+// Additive billboard sprites: the point-sprite building block of the original.
+const SPRITE_VS = `#version 300 es
+layout(location = 0) in vec2 a_corner;
+layout(location = 1) in vec4 a_ps;
+layout(location = 2) in vec4 a_col;
+uniform mat4 u_view, u_proj;
+uniform float u_pxScale, u_minPx, u_gain;
+out vec2 v_uv;
+out vec3 v_col;
+out float v_sharp;
+void main() {
+  vec4 vp = u_view * vec4(a_ps.xyz, 1.0);
+  float z = -vp.z;
+  float size = a_ps.w;
+  vec3 col = a_col.rgb * u_gain;
+  float px = size * u_pxScale / max(z, 1e-3);
+  if (px < u_minPx) { float k = u_minPx / max(px, 1e-4); size *= k; col /= (k * k); }
+  col *= smoothstep(0.25, 1.6, z);
+  vp.xy += a_corner * size;
+  gl_Position = u_proj * vp;
+  v_uv = a_corner; v_col = col; v_sharp = a_col.w;
+}`;
+const SPRITE_FS = `#version 300 es
+precision mediump float;
+in vec2 v_uv;
+in vec3 v_col;
+in float v_sharp;
+out vec4 o;
+void main() {
+  float r2 = dot(v_uv, v_uv);
+  if (r2 > 1.0) discard;
+  float e = exp(-v_sharp);
+  float f = max(0.0, exp(-r2 * v_sharp) - e) / (1.0 - e);
+  o = vec4(v_col * f, 1.0);
+}`;
+
+// Camera-facing ribbons for the smooth trails.
+const RIBBON_VS = `#version 300 es
+layout(location = 0) in vec3 a_pos;
+layout(location = 1) in vec4 a_col;
+uniform mat4 u_view, u_proj;
+uniform float u_gain;
+out vec3 v_col;
+out float v_v;
+void main() {
+  vec4 vp = u_view * vec4(a_pos, 1.0);
+  v_col = a_col.rgb * u_gain * smoothstep(0.2, 1.5, -vp.z);
+  v_v = a_col.w;
+  gl_Position = u_proj * vp;
+}`;
+const RIBBON_FS = `#version 300 es
+precision mediump float;
+in vec3 v_col;
+in float v_v;
+out vec4 o;
+void main() {
+  float f = max(0.0, exp(-v_v * v_v * 3.0) - 0.0498) / 0.9502;
+  o = vec4(v_col * f, 1.0);
+}`;
+
+const TONE_FS = `#version 300 es
+precision highp float;
+uniform sampler2D u_tex;
+uniform float u_exp;
+uniform bool u_hdr;
+out vec4 o;
+void main() {
+  vec3 c = texelFetch(u_tex, ivec2(gl_FragCoord.xy), 0).rgb * u_exp;
+  c = u_hdr ? 1.0 - exp(-c) : min(c, vec3(1.0));
+  o = vec4(c, 1.0);
+}`;
+
+// Jellyfish braid cords: thin tubes, shaded like glossy cord, brightest where the surface faces
+// you and darker toward the edges, so each one reads as round.
+const CORD_VS = `#version 300 es
+layout(location = 0) in vec3 a_pos;
+layout(location = 1) in vec3 a_nrm;
+layout(location = 2) in vec3 a_col;
+uniform mat4 u_view, u_proj;
+out vec3 v_wpos;
+out vec3 v_nrm;
+out vec3 v_col;
+out float v_z;
+void main() {
+  vec4 vp = u_view * vec4(a_pos, 1.0);
+  v_z = -vp.z;
+  v_wpos = a_pos; v_nrm = a_nrm; v_col = a_col;
+  gl_Position = u_proj * vp;
+}`;
+const CORD_FS = `#version 300 es
+precision highp float;
+in vec3 v_wpos;
+in vec3 v_nrm;
+in vec3 v_col;
+in float v_z;
+uniform vec3 u_eye;
+uniform float u_gain;
+out vec4 o;
+void main() {
+  float ndv = abs(dot(normalize(v_nrm), normalize(u_eye - v_wpos)));
+  float shade = 0.15 + 0.85 * ndv * ndv + 0.5 * pow(ndv, 16.0);
+  o = vec4(v_col * shade * u_gain * smoothstep(0.2, 1.5, v_z), 1.0);
+}`;
+
+const P = {
+  bake: program(FULLSCREEN_VS, BAKE_FS),
+  sky: program(FULLSCREEN_VS, SKY_FS),
+  star: program(STAR_VS, STAR_FS),
+  sprite: program(SPRITE_VS, SPRITE_FS),
+  ribbon: program(RIBBON_VS, RIBBON_FS),
+  cord: program(CORD_VS, CORD_FS),
+  tone: program(FULLSCREEN_VS, TONE_FS),
+};
+const emptyVAO = gl.createVertexArray();
+
+// ---- nebula cube map
+const isSmall = Math.min(screen.width, screen.height) < 600;
+const NEB = isSmall ? 256 : 512;
+const nebTex = gl.createTexture();
+gl.bindTexture(gl.TEXTURE_CUBE_MAP, nebTex);
+for (let f = 0; f < 6; f++) gl.texImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + f, 0, gl.RGBA8, NEB, NEB, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+(() => {
+  const fb = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+  gl.useProgram(P.bake.p);
+  gl.bindVertexArray(emptyVAO);
+  gl.uniform1f(P.bake.u.u_size, NEB);
+  gl.uniform3f(P.bake.u.u_seed, rand(0, 50), rand(0, 50), rand(0, 50));
+  gl.viewport(0, 0, NEB, NEB);
+  for (let f = 0; f < 6; f++) {
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_CUBE_MAP_POSITIVE_X + f, nebTex, 0);
+    gl.uniform1i(P.bake.u.u_face, f);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.deleteFramebuffer(fb);
+})();
+
+// ---- stars (fixed at infinity)
+const STAR_N = 3600;
+const starVAO = gl.createVertexArray();
+(() => {
+  const dir = new Float32Array(STAR_N * 3), col = new Float32Array(STAR_N * 4), tint = [0, 0, 0];
+  for (let i = 0; i < STAR_N; i++) {
+    const u = randUnit();
+    dir.set(u, i * 3);
+    const b = Math.pow(Math.random(), 4);
+    hsv(Math.random() < 0.5 ? rand(200, 230) : rand(25, 50), rand(0, 0.25), 0.25 + 1.5 * b, tint);
+    col.set([tint[0], tint[1], tint[2], 1.4 + 1.8 * b], i * 4);
+  }
+  gl.bindVertexArray(starVAO);
+  const b0 = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b0); gl.bufferData(gl.ARRAY_BUFFER, dir, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+  const b1 = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b1); gl.bufferData(gl.ARRAY_BUFFER, col, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0);
+})();
+
+// ---- sprites (instanced quads)
+// starts with room for 30,000 sprites and doubles whenever a frame needs more
+let S = new Float32Array(30000 * 8);
+let ns = 0;
+const spriteVAO = gl.createVertexArray();
+const spriteBuf = gl.createBuffer();
+(() => {
+  gl.bindVertexArray(spriteVAO);
+  const q = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, q);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  gl.bindBuffer(gl.ARRAY_BUFFER, spriteBuf); gl.bufferData(gl.ARRAY_BUFFER, S.byteLength, gl.DYNAMIC_DRAW);
+  gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 32, 0); gl.vertexAttribDivisor(1, 1);
+  gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 32, 16); gl.vertexAttribDivisor(2, 1);
+})();
+function growSprites() {
+  const next = new Float32Array(S.length * 2);
+  next.set(S.subarray(0, ns * 8));
+  S = next;
+  gl.bindBuffer(gl.ARRAY_BUFFER, spriteBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, S.byteLength, gl.DYNAMIC_DRAW);
+}
+function spr(x, y, z, size, r, g, b, sharp) {
+  if (ns * 8 >= S.length) growSprites();
+  const o = ns * 8;
+  S[o] = x; S[o + 1] = y; S[o + 2] = z; S[o + 3] = size; S[o + 4] = r; S[o + 5] = g; S[o + 6] = b; S[o + 7] = sharp;
+  ns++;
+}
+
+// ---- ribbons (triangle strips)
+// starts with room for 120,000 trail vertices and grows whenever a frame needs more
+let RV = new Float32Array(120000 * 7);
+let nv = 0;
+const strips = [];
+const ribbonVAO = gl.createVertexArray();
+const ribbonBuf = gl.createBuffer();
+(() => {
+  gl.bindVertexArray(ribbonVAO);
+  gl.bindBuffer(gl.ARRAY_BUFFER, ribbonBuf); gl.bufferData(gl.ARRAY_BUFFER, RV.byteLength, gl.DYNAMIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 28, 0);
+  gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 28, 12);
+})();
+// make room for `verts` more trail vertices, growing the CPU and GPU buffers together
+function ribbonRoom(verts) {
+  const need = (nv + verts) * 7;
+  if (need <= RV.length) return;
+  const next = new Float32Array(Math.max(RV.length * 2, need));
+  next.set(RV.subarray(0, nv * 7));
+  RV = next;
+  gl.bindBuffer(gl.ARRAY_BUFFER, ribbonBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, RV.byteLength, gl.DYNAMIC_DRAW);
+}
+
+// ---- jellyfish braid cords: rings of vertices along each cord, drawn with one shared index grid
+const CORD_SIDES = 8, CORD_RINGS = 200, CORD_STRIDE = 9; // pos, normal, colour
+// starts with room for a few jellyfish and grows when more are on screen
+let CV = new Float32Array(48 * 100 * (CORD_SIDES + 1) * CORD_STRIDE);
+let ncv = 0;
+const cords = []; // per cord: first vertex, ring count
+// make room for `verts` more cord vertices, growing the CPU and GPU buffers together
+function cordRoom(verts) {
+  const need = (ncv + verts) * CORD_STRIDE;
+  if (need <= CV.length) return;
+  const next = new Float32Array(Math.max(CV.length * 2, need));
+  next.set(CV.subarray(0, ncv * CORD_STRIDE));
+  CV = next;
+  gl.bindBuffer(gl.ARRAY_BUFFER, cordBufGL);
+  gl.bufferData(gl.ARRAY_BUFFER, CV.byteLength, gl.DYNAMIC_DRAW);
+}
+const cordVAO = gl.createVertexArray();
+const cordBufGL = gl.createBuffer();
+(() => {
+  const idx = new Uint16Array((CORD_RINGS - 1) * CORD_SIDES * 6);
+  let q = 0;
+  for (let i = 0; i < CORD_RINGS - 1; i++) for (let j = 0; j < CORD_SIDES; j++) {
+    const a = i * (CORD_SIDES + 1) + j, b = a + CORD_SIDES + 1;
+    idx[q++] = a; idx[q++] = b; idx[q++] = a + 1; idx[q++] = a + 1; idx[q++] = b; idx[q++] = b + 1;
+  }
+  gl.bindVertexArray(cordVAO);
+  const ib = gl.createBuffer();
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
+  gl.bindBuffer(gl.ARRAY_BUFFER, cordBufGL); gl.bufferData(gl.ARRAY_BUFFER, CV.byteLength, gl.DYNAMIC_DRAW);
+  gl.enableVertexAttribArray(0); gl.enableVertexAttribArray(1); gl.enableVertexAttribArray(2);
+})();
+
+// ---- HDR target
+const hdrOK = !!gl.getExtension('EXT_color_buffer_float');
+const hdrTex = gl.createTexture();
+const hdrFB = gl.createFramebuffer();
+let W = 0, H = 0;
+function resize() {
+  const dpr = (window.TV_RENDER_SCALE || 1);
+  const w = Math.max(1, Math.round(canvas.clientWidth * dpr)), h = Math.max(1, Math.round(canvas.clientHeight * dpr));
+  if (w === W && h === H) return;
+  W = canvas.width = w; H = canvas.height = h;
+  gl.bindTexture(gl.TEXTURE_2D, hdrTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, hdrOK ? gl.RGBA16F : gl.RGBA8, W, H, 0, gl.RGBA, hdrOK ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE, null);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, hdrFB);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, hdrTex, 0);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+}
+
+// ---------------------------------------------------------------- the lights
+const CAP = 1000;            // max trail samples per light
+const R = 20;                // radius of the volume the swarm roams
+const KIND = {
+  // trail = history samples, taken every `sample` seconds of sim time
+  // turn = top rate of turn in rad/s; speed / turn is the tightest arc radius a light can fly
+  spark: { speed: [6, 10], turn: [0.55, 0.95], trail: 110, sample: 1 / 60 },
+  comet: { speed: [7, 11], turn: [0.35, 0.6], trail: 80, sample: 1 / 60 },
+  // jellyfish keep extra history; their tails are cut to a fixed length (JELLY_TAIL) instead
+  jelly: { speed: [6, 8.5], turn: [0.35, 0.55], trail: 400, sample: 1 / 60 },
+  curly: { speed: [4 * (window.TV_CURLY_SLOW || 1), 7 * (window.TV_CURLY_SLOW || 1)], turn: [0.6, 1.0], trail: 240, sample: 1 / 240 }, // trail is per strand; fast tight loops need fine sampling
+};
+// petals on a jellyfish's ring, and how fast the ring spins (rad/s)
+const PETALS = 6, JELLY_SPIN = (window.TV_JELLY_SPIN || 9);
+// strands in each scribble
+const SCRIBBLE_STRANDS = 4, SCRIBBLE_GLOW = [1, 0.1, 0.04];
+// tail length in head widths at the default trail length, as measured off the footage.
+// It holds whatever the jellyfish's speed, as the original's did.
+const JELLY_TAIL = 7, JELLY_HEAD_W = 2.04;
+const MIX = { spark: 0.62, comet: 0.19, jelly: 0.14, curly: 0.05 };
+// head hue, tail hue — read off footage of the original: orange, cyan-into-rust, pink, gold-into-green, blue
+const COMET_HUES = [[24, 12], [185, 22], [328, 318], [46, 100], [215, 235]];
+
+// Next waypoint: somewhere in the volume, well away, and ahead of or beside the light,
+// so it sweeps toward it in a long arc instead of doubling back and circling.
+function pickTarget(from, dir) {
+  let best = null, bestScore = -Infinity;
+  for (let i = 0; i < 12; i++) {
+    const q = randInBall(R);
+    const vx = q[0] - from[0], vy = q[1] - from[1], vz = q[2] - from[2];
+    const d = Math.hypot(vx, vy, vz) || 1;
+    const ahead = (vx * dir[0] + vy * dir[1] + vz * dir[2]) / d;
+    if (d > R * 0.7 && ahead > -0.1) return q;
+    const score = ahead + d / R;
+    if (score > bestScore) { bestScore = score; best = q; }
+  }
+  return best;
+}
+
+class Light {
+  constructor(kind) {
+    this.hist = new Float32Array(CAP * 6);
+    this.pts = new Float32Array((CAP + 1) * 6);
+    // per-sample glitter: a fixed speck offset (unit ball) and a random value for grain and twinkle
+    this.grit = new Float32Array(CAP * 4);
+    this.ptsG = new Float32Array((CAP + 1) * 4);
+    this.p = [0, 0, 0];
+    this.col = [1, 1, 1];
+    this.tail = [1, 1, 1];
+    this.init(kind);
+  }
+  init(kind) {
+    const K = KIND[kind];
+    this.kind = kind;
+    this.head = -1; this.count = 0; this.sAcc = 0; this.sample = K.sample;
+    this.c = randInBall(R * 0.85);
+    this.p[0] = this.c[0]; this.p[1] = this.c[1]; this.p[2] = this.c[2];
+    this.dir = randUnit();
+    this.base = rand(K.speed[0], K.speed[1]);
+    this.speed = this.base;
+    this.turn = rand(K.turn[0], K.turn[1]);
+    this.target = pickTarget(this.c, this.dir);
+    this.tT = 0; this.tMax = rand(4, 9);
+    this.w = Array.from({ length: 9 }, () => rand(0.08, 0.3));
+    this.ph = Array.from({ length: 9 }, () => rand(0, TAU));
+    if (kind === 'spark') {
+      this.hue = rand(0, 360);
+      const mono = Math.random() < 0.3;
+      this.hueSpeed = (mono ? rand(4, 15) : rand(50, 150)) * (Math.random() < 0.5 ? -1 : 1);
+      this.sat = rand(0.6, 0.95);
+    } else if (kind === 'comet') {
+      const pal = COMET_HUES[Math.floor(Math.random() * COMET_HUES.length)];
+      this.hue = pal[0]; this.tailHue = pal[1]; this.sat = rand(0.7, 0.9);
+      hsv(this.tailHue, 0.85, 1, this.tail);
+    } else if (kind === 'jelly') {
+      this.ringPh = rand(0, TAU); this.pulse = rand(0, TAU);
+      this.hue = rand(318, 340);
+      this.cordJit = Array.from({ length: BRAID_CORDS }, () => ({ k: rand(0.88, 1.12) }));
+      hsv(this.hue, 0.62, 1, this.col);
+      hsv(rand(210, 226), 0.85, 1, this.tail);
+    } else if (kind === 'curly') {
+      // Several fast strands loop round one slowly drifting centre, each on its own turning axis,
+      // so their trails interlock into a tangle. Each strand flies at constant speed with its
+      // heading turned by a smoothly varying rate and axis.
+      this.hue = rand(0, 10);
+      this.subs = Array.from({ length: SCRIBBLE_STRANDS }, () => ({
+        p: [this.c[0] + rand(-1, 1), this.c[1] + rand(-1, 1), this.c[2] + rand(-1, 1)],
+        sv: randUnit(), ss: rand(17, 22) * (window.TV_CURLY_SLOW || 1), om: rand(9, 13) * (window.TV_CURLY_SLOW || 1), pull: rand(2.2, 3.6) * (window.TV_CURLY_SLOW || 1),
+        sf: Array.from({ length: 5 }, (_, i) => (i < 2 ? rand(0.5, 1.3) : rand(0.25, 0.7))),
+        sp: Array.from({ length: 5 }, () => rand(0, TAU)),
+        hue: this.hue + rand(-6, 6), col: [1, 0, 0],
+        hist: new Float32Array(CAP * 6), pts: new Float32Array((CAP + 1) * 6), head: -1, count: 0,
+      }));
+    }
+  }
+  update(dt, t) {
+    // step exactly to each sample tick, so trail points are evenly spaced in time
+    let rem = dt;
+    while (rem > 1e-9) {
+      const h = Math.min(rem, this.sample - this.sAcc);
+      this.integrate(h, t);
+      rem -= h; t += h;
+      this.sAcc += h;
+      if (this.sAcc >= this.sample - 1e-9) { this.sAcc = 0; this.push(); }
+    }
+  }
+  integrate(dt, t) {
+    const c = this.c, d = this.dir, w = this.w, ph = this.ph;
+    let tx = this.target[0] - c[0], ty = this.target[1] - c[1], tz = this.target[2] - c[2];
+    const dist = Math.hypot(tx, ty, tz) || 1;
+    this.tT += dt;
+    // a waypoint that has slipped inside the turning circle would be orbited forever: drop it
+    const ahead = (tx * d[0] + ty * d[1] + tz * d[2]) / dist;
+    const arcR = this.speed / this.turn;
+    if (dist < 4 || this.tT > this.tMax || (ahead < 0.25 && dist < arcR * 2.2)) {
+      this.target = pickTarget(c, d); this.tT = 0; this.tMax = rand(4, 9);
+    }
+    // steer toward the waypoint, bent by a slow per-light drift
+    const wx = Math.sin(t * w[0] + ph[0]) + 0.3 * Math.sin(t * w[3] * 1.7 + ph[3]);
+    const wy = Math.sin(t * w[1] + ph[1]) + 0.3 * Math.sin(t * w[4] * 1.7 + ph[4]);
+    const wz = Math.sin(t * w[2] + ph[2]) + 0.3 * Math.sin(t * w[5] * 1.7 + ph[5]);
+    let dx = tx / dist + 0.25 * wx, dy = ty / dist + 0.25 * wy, dz = tz / dist + 0.25 * wz;
+    let l = Math.hypot(dx, dy, dz) || 1; dx /= l; dy /= l; dz /= l;
+    let cos = d[0] * dx + d[1] * dy + d[2] * dz;
+    if (cos < -0.98) { dx += d[1]; dy -= d[0]; dz += 0.3; l = Math.hypot(dx, dy, dz) || 1; dx /= l; dy /= l; dz /= l; cos = d[0] * dx + d[1] * dy + d[2] * dz; }
+    const ang = Math.acos(Math.max(-1, Math.min(1, cos)));
+    if (ang > 1e-5) {
+      // turn rate eases off as the heading lines up, which rounds the arcs out
+      const k = Math.min(1, this.turn * Math.min(1, ang / 0.6) * dt / ang);
+      let nx = d[0] + (dx - d[0]) * k, ny = d[1] + (dy - d[1]) * k, nz = d[2] + (dz - d[2]) * k;
+      l = Math.hypot(nx, ny, nz) || 1; d[0] = nx / l; d[1] = ny / l; d[2] = nz / l;
+    }
+    const want = this.base * (0.75 + 0.35 * Math.sin(t * w[6] + ph[6]));
+    this.speed += (want - this.speed) * Math.min(1, dt * 1.5);
+    c[0] += d[0] * this.speed * dt; c[1] += d[1] * this.speed * dt; c[2] += d[2] * this.speed * dt;
+    if (c[0] * c[0] + c[1] * c[1] + c[2] * c[2] > R * R * 1.8 && this.tT > 1.5) { this.target = randInBall(R * 0.5); this.tT = 0; this.tMax = rand(5, 9); }
+
+    const p = this.p;
+    switch (this.kind) {
+      case 'spark':
+        this.hue += this.hueSpeed * dt;
+        hsv(this.hue, this.sat, 1, this.col);
+        p[0] = c[0]; p[1] = c[1]; p[2] = c[2];
+        break;
+      case 'comet':
+        hsv(this.hue + 8 * Math.sin(t * 0.7 + ph[7]), this.sat, 1, this.col);
+        p[0] = c[0]; p[1] = c[1]; p[2] = c[2];
+        break;
+      case 'jelly':
+        this.ringPh += dt * JELLY_SPIN; this.pulse += dt * 2.4;
+        p[0] = c[0]; p[1] = c[1]; p[2] = c[2];
+        break;
+      case 'curly': {
+        // Each strand flies at constant speed. Its heading turns at a rate that swells, fades and
+        // reverses smoothly, about an axis that drifts slowly, while a pull keeps it looping round
+        // the shared centre. Speed never drops to zero and turning never jumps, so the trails can
+        // loop and tangle but never form a corner.
+        for (const S of this.subs) {
+          const sv = S.sv, f = S.sf, q = S.sp, sp = S.p;
+          const om = S.om * (0.65 * Math.sin(t * f[0] + q[0]) + 0.35 * Math.sin(t * f[1] + q[1]));
+          let ax = Math.sin(t * f[2] + q[2]), ay = Math.sin(t * f[3] + q[3]), az = Math.sin(t * f[4] + q[4]);
+          const ad = ax * sv[0] + ay * sv[1] + az * sv[2];
+          ax -= sv[0] * ad; ay -= sv[1] * ad; az -= sv[2] * ad;
+          l = Math.hypot(ax, ay, az);
+          if (l > 1e-4) {
+            // turn the heading about the axis, which is square to it
+            ax /= l; ay /= l; az /= l;
+            const a = om * dt, ca = Math.cos(a), sa = Math.sin(a);
+            const bx = ay * sv[2] - az * sv[1], by = az * sv[0] - ax * sv[2], bz = ax * sv[1] - ay * sv[0];
+            sv[0] = sv[0] * ca + bx * sa; sv[1] = sv[1] * ca + by * sa; sv[2] = sv[2] * ca + bz * sa;
+          }
+          sv[0] += (c[0] - sp[0]) * S.pull * dt; sv[1] += (c[1] - sp[1]) * S.pull * dt; sv[2] += (c[2] - sp[2]) * S.pull * dt;
+          l = Math.hypot(sv[0], sv[1], sv[2]) || 1; sv[0] /= l; sv[1] /= l; sv[2] /= l;
+          sp[0] += sv[0] * S.ss * dt; sp[1] += sv[1] * S.ss * dt; sp[2] += sv[2] * S.ss * dt;
+          hsv(S.hue + 10 * Math.sin(t * 2 + q[4]), 0.95, 1, S.col);
+        }
+        p[0] = c[0]; p[1] = c[1]; p[2] = c[2];
+        hsv(this.hue, 0.95, 1, this.col);
+        break;
+      }
+    }
+  }
+  push() {
+    this.head = (this.head + 1) % CAP;
+    const o = this.head * 6, h = this.hist;
+    h[o] = this.p[0]; h[o + 1] = this.p[1]; h[o + 2] = this.p[2];
+    h[o + 3] = this.col[0]; h[o + 4] = this.col[1]; h[o + 5] = this.col[2];
+    const g = this.grit, o4 = this.head * 4, u = randUnit(), rad = Math.cbrt(Math.random());
+    g[o4] = u[0] * rad; g[o4 + 1] = u[1] * rad; g[o4 + 2] = u[2] * rad; g[o4 + 3] = Math.random();
+    if (this.count < CAP) this.count++;
+    if (this.kind === 'curly') for (const S of this.subs) {
+      S.head = (S.head + 1) % CAP;
+      const so = S.head * 6, sh = S.hist;
+      sh[so] = S.p[0]; sh[so + 1] = S.p[1]; sh[so + 2] = S.p[2]; sh[so + 3] = S.col[0]; sh[so + 4] = S.col[1]; sh[so + 5] = S.col[2];
+      if (S.count < CAP) S.count++;
+    }
+  }
+  // the same newest-first list for one strand of a scribble
+  gatherSub(S, n) {
+    const pts = S.pts, h = S.hist;
+    pts[0] = S.p[0]; pts[1] = S.p[1]; pts[2] = S.p[2]; pts[3] = S.col[0]; pts[4] = S.col[1]; pts[5] = S.col[2];
+    const m = Math.min(n - 1, S.count, CAP);
+    let idx = S.head;
+    for (let i = 1; i <= m; i++) {
+      const o = idx * 6, q = i * 6;
+      pts[q] = h[o]; pts[q + 1] = h[o + 1]; pts[q + 2] = h[o + 2]; pts[q + 3] = h[o + 3]; pts[q + 4] = h[o + 4]; pts[q + 5] = h[o + 5];
+      idx = idx === 0 ? CAP - 1 : idx - 1;
+    }
+    return m + 1;
+  }
+  // newest-first list of n points: the live head followed by trail history
+  gather(n) {
+    const pts = this.pts, h = this.hist, G = this.ptsG, gr = this.grit;
+    pts[0] = this.p[0]; pts[1] = this.p[1]; pts[2] = this.p[2];
+    pts[3] = this.col[0]; pts[4] = this.col[1]; pts[5] = this.col[2];
+    G[0] = 0; G[1] = 0; G[2] = 0; G[3] = 0.5;
+    const m = Math.min(n - 1, this.count, CAP);
+    let idx = this.head;
+    for (let i = 1; i <= m; i++) {
+      const o = idx * 6, q = i * 6;
+      pts[q] = h[o]; pts[q + 1] = h[o + 1]; pts[q + 2] = h[o + 2]; pts[q + 3] = h[o + 3]; pts[q + 4] = h[o + 4]; pts[q + 5] = h[o + 5];
+      const g4 = idx * 4, q4 = i * 4;
+      G[q4] = gr[g4]; G[q4 + 1] = gr[g4 + 1]; G[q4 + 2] = gr[g4 + 2]; G[q4 + 3] = gr[g4 + 3];
+      idx = idx === 0 ? CAP - 1 : idx - 1;
+    }
+    return m + 1;
+  }
+  warm(seconds, t0) {
+    for (let s = 0; s < seconds; s += 1 / 30) this.update(1 / 30, t0 + s);
+  }
+}
+
+let lights = [];
+function kindsFor(count) {
+  if (window.TV_MIX) {
+    const out = [];
+    for (const [k, n] of Object.entries(window.TV_MIX)) for (let i = 0; i < n; i++) out.push(k);
+    for (let i = out.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [out[i], out[j]] = [out[j], out[i]]; }
+    return out;
+  }
+  const on = Object.keys(MIX).filter((k) => settings[k]);
+  if (!on.length) on.push('spark');
+  const total = on.reduce((a, k) => a + MIX[k], 0);
+  const raw = on.map((k) => ({ k, n: (MIX[k] / total) * count }));
+  const out = [];
+  raw.forEach((r) => { r.base = Math.floor(r.n); if (count >= on.length && r.base === 0) r.base = 1; });
+  let left = count - raw.reduce((a, r) => a + r.base, 0);
+  raw.sort((a, b) => (b.n - b.base) - (a.n - a.base));
+  for (let i = 0; left > 0; i = (i + 1) % raw.length, left--) raw[i].base++;
+  while (raw.reduce((a, r) => a + r.base, 0) > count) { raw.sort((a, b) => b.base - a.base); raw[0].base--; }
+  raw.forEach((r) => { for (let i = 0; i < r.base; i++) out.push(r.k); });
+  for (let i = out.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [out[i], out[j]] = [out[j], out[i]]; }
+  return out;
+}
+function rebuildLights(warmSeconds) {
+  const kinds = kindsFor(settings.count);
+  const pool = {};
+  lights.forEach((L) => (pool[L.kind] = pool[L.kind] || []).push(L));
+  lights = kinds.map((k) => {
+    if (pool[k] && pool[k].length) return pool[k].pop();
+    const L = new Light(k);
+    L.warm(warmSeconds, simTime - warmSeconds);
+    return L;
+  });
+  if (cam.target >= lights.length) cam.target = 0;
+}
+
+// ---------------------------------------------------------------- camera
+const cam = { eye: [0, 8, 70], look: [0, 0, 0], up: [0, 1, 0], target: 0, timer: 0, next: 8, dist: 12, theta: rand(0, TAU), roll: 0, blend: 0 };
+function retarget() {
+  if (!lights.length) return;
+  let i = Math.floor(Math.random() * lights.length);
+  if (lights.length > 1 && i === cam.target) i = (i + 1 + Math.floor(Math.random() * (lights.length - 1))) % lights.length;
+  cam.target = i;
+  cam.timer = 0;
+  cam.next = window.TV_CAM_MIN ? rand(window.TV_CAM_MIN, window.TV_CAM_MAX) : rand(6, 12);
+  cam.blend = 1;   // ease the switch: slower chase for a few seconds
+  // comets carry huge halos, so they get a wider berth and no fly-throughs
+  const comet = lights[i].kind === 'comet';
+  const close = !reduceMotion && !comet && Math.random() < (window.TV_CAM_MIN ? 0.1 : 0.22);
+  cam.dist = close ? rand(2.5, 4) : comet ? rand(11, 18) : rand(6, 14);
+  cam.dist *= (window.TV_CAM_DIST || 1);
+  cam.theta += window.TV_CAM_MIN ? rand(-0.5, 0.5) : rand(-1.2, 1.2);
+}
+const desEye = [0, 0, 0], desLook = [0, 0, 0];
+function centroid(out) {
+  let x = 0, y = 0, z = 0;
+  for (const L of lights) { x += L.c[0]; y += L.c[1]; z += L.c[2]; }
+  const n = Math.max(1, lights.length);
+  out[0] = x / n; out[1] = y / n; out[2] = z / n;
+  return out;
+}
+function updateCamera(dt, t, snap) {
+  let kE, kL;
+  if (settings.cam === 'follow' && lights.length) {
+    cam.timer += dt;
+    if (cam.timer > cam.next) retarget();
+    const L = lights[cam.target];
+    const lead = 0.3 * L.speed;
+    desLook[0] = L.c[0] + L.dir[0] * lead; desLook[1] = L.c[1] + L.dir[1] * lead; desLook[2] = L.c[2] + L.dir[2] * lead;
+    cam.theta += dt * 0.12;
+    const phi = 0.35 * Math.sin(t * 0.07) + 0.1;
+    // orbit direction, pulled toward the side of the target facing away from the swarm
+    // so the view looks back in through the other lights
+    centroid(scratch);
+    let ox = Math.cos(phi) * Math.cos(cam.theta), oy = Math.sin(phi), oz = Math.cos(phi) * Math.sin(cam.theta);
+    let ax = L.c[0] - scratch[0], ay = L.c[1] - scratch[1], az = L.c[2] - scratch[2];
+    const al = Math.hypot(ax, ay, az);
+    if (al > 1e-3) { ox += 1.4 * ax / al; oy += 1.4 * ay / al; oz += 1.4 * az / al; }
+    const ol = Math.hypot(ox, oy, oz) || 1;
+    desEye[0] = L.c[0] + ox / ol * cam.dist;
+    desEye[1] = L.c[1] + oy / ol * cam.dist;
+    desEye[2] = L.c[2] + oz / ol * cam.dist;
+    // Right after a switch the camera chases slowly (blend 1 -> 0 over ~4 s), so the move glides.
+    cam.blend = Math.max(0, cam.blend - dt / 4);
+    const ease = cam.blend * cam.blend * (3 - 2 * cam.blend);
+    kE = 1 - Math.exp(-dt / (0.9 + 2.2 * ease)); kL = 1 - Math.exp(-dt / (0.3 + 1.8 * ease));
+  } else {
+    centroid(desLook);
+    const a = t * 0.04, phi = 0.25 * Math.sin(t * 0.03);
+    desEye[0] = desLook[0] + Math.cos(phi) * Math.cos(a) * 38;
+    desEye[1] = desLook[1] + Math.sin(phi) * 38;
+    desEye[2] = desLook[2] + Math.cos(phi) * Math.sin(a) * 38;
+    kE = 1 - Math.exp(-dt / 2); kL = 1 - Math.exp(-dt / 2);
+  }
+  if (snap) { kE = kL = 1; }
+  for (let i = 0; i < 3; i++) { cam.eye[i] += (desEye[i] - cam.eye[i]) * kE; cam.look[i] += (desLook[i] - cam.look[i]) * kL; }
+  // keep a little distance so the view direction never degenerates
+  let fx = cam.look[0] - cam.eye[0], fy = cam.look[1] - cam.eye[1], fz = cam.look[2] - cam.eye[2];
+  const fl = Math.hypot(fx, fy, fz);
+  if (fl < 1.5) {
+    const k = fl > 1e-4 ? 1.5 / fl : 0;
+    if (k) { cam.eye[0] = cam.look[0] - fx * k; cam.eye[1] = cam.look[1] - fy * k; cam.eye[2] = cam.look[2] - fz * k; }
+    else cam.eye[2] += 1.5;
+    fx = cam.look[0] - cam.eye[0]; fy = cam.look[1] - cam.eye[1]; fz = cam.look[2] - cam.eye[2];
+  }
+  // slow roll around the view axis
+  const l = Math.hypot(fx, fy, fz) || 1; fx /= l; fy /= l; fz /= l;
+  let rx = fy * 0 - fz * 1, ry = fz * 0 - fx * 0, rz = fx * 1 - fy * 0; // f × (0,1,0)
+  const rl = Math.hypot(rx, ry, rz);
+  if (rl > 0.05) {
+    rx /= rl; ry /= rl; rz /= rl;
+    const ux = ry * fz - rz * fy, uy = rz * fx - rx * fz, uz = rx * fy - ry * fx;
+    const roll = 0.3 * Math.sin(t * 0.045), cr = Math.cos(roll), sr = Math.sin(roll);
+    cam.up[0] = ux * cr + rx * sr; cam.up[1] = uy * cr + ry * sr; cam.up[2] = uz * cr + rz * sr;
+  }
+}
+
+// ---------------------------------------------------------------- dust
+const DUST_N = 600, DUST_H = 45;
+const dust = new Float32Array(DUST_N * 3);
+for (let i = 0; i < dust.length; i++) dust[i] = rand(-DUST_H, DUST_H);
+
+// ---------------------------------------------------------------- frame building
+const view = new Float32Array(16), proj = new Float32Array(16), rotProj = new Float32Array(16), viewRot = new Float32Array(16);
+const basis = new Float32Array(9);
+let pxScale = 1;
+const eye = cam.eye;
+const fwd = [0, 0, -1];
+const scratch = [0, 0, 0];
+// ---- jellyfish tails: a braid of round cords
+// Half the cords wind one way and half the other, evenly spaced, like the braid inside a garden
+// hose, so they cross in an even diamond lattice. The braid is widest at the head and tapers to
+// almost nothing. Cords on the far side are dimmed so the over-and-under reads clearly.
+const BRAID_CORDS = 6, BRAID_TURN = 3.2; // cords, and the length over which each winds once round
+const braidArc = new Float32Array(CORD_RINGS), braidP = new Float32Array(CORD_RINGS * 3), braidQ = new Float32Array(CORD_RINGS * 3);
+const cordPts = new Float32Array(CORD_RINGS * 3), cordCol = new Float32Array(CORD_RINGS * 3), cordRad = new Float32Array(CORD_RINGS);
+function braid(L, n, r0, col, ux, uy, uz) {
+  if (n < 3) return;
+  // a ring roughly every 0.2 units along the tail keeps cords round and the vertex count low
+  const pts = L.pts, step = Math.max(1, Math.ceil(n / CORD_RINGS), Math.round(0.2 / (Math.max(L.speed, 0.5) * L.sample)));
+  const m = Math.min(CORD_RINGS, Math.floor((n - 1) / step) + 1);
+  // arc length, and a twist-free frame carried down the path by parallel transport
+  let px = ux, py = uy, pz = uz, total = 0;
+  for (let k = 0; k < m; k++) {
+    const i = Math.min(k * step, n - 1), o = i * 6, k3 = k * 3;
+    const a = (i > 0 ? i - 1 : 0) * 6, b = (i < n - 1 ? i + 1 : n - 1) * 6;
+    if (k > 0) { const po = Math.min((k - 1) * step, n - 1) * 6; total += Math.hypot(pts[o] - pts[po], pts[o + 1] - pts[po + 1], pts[o + 2] - pts[po + 2]); }
+    braidArc[k] = total;
+    let tx = pts[a] - pts[b], ty = pts[a + 1] - pts[b + 1], tz = pts[a + 2] - pts[b + 2];
+    const tl = Math.hypot(tx, ty, tz) || 1; tx /= tl; ty /= tl; tz /= tl;
+    const dp = px * tx + py * ty + pz * tz;
+    px -= tx * dp; py -= ty * dp; pz -= tz * dp;
+    const pl = Math.hypot(px, py, pz) || 1; px /= pl; py /= pl; pz /= pl;
+    braidP[k3] = px; braidP[k3 + 1] = py; braidP[k3 + 2] = pz;
+    braidQ[k3] = ty * pz - tz * py; braidQ[k3 + 1] = tz * px - tx * pz; braidQ[k3 + 2] = tx * py - ty * px;
+  }
+  if (total < 1e-3) return;
+  const tip = [0.6, 0.88, 1];
+  for (let c = 0; c < BRAID_CORDS; c++) {
+    const wind = c % 2 ? -1 : 1, base = L.ringPh + c * TAU / BRAID_CORDS, j = L.cordJit[c];
+    // the cord's centre line
+    for (let k = 0; k < m; k++) {
+      const i = Math.min(k * step, n - 1), o = i * 6, k3 = k * 3, arc = braidArc[k], s = arc / total;
+      const rr = r0 * (0.03 + 0.97 * Math.pow(1 - s, 1.1));
+      const ang = base + wind * arc * TAU / BRAID_TURN, ca = Math.cos(ang), sa = Math.sin(ang);
+      const dx = braidP[k3] * ca + braidQ[k3] * sa, dy = braidP[k3 + 1] * ca + braidQ[k3 + 1] * sa, dz = braidP[k3 + 2] * ca + braidQ[k3 + 2] * sa;
+      const x = pts[o] + dx * rr, y = pts[o + 1] + dy * rr, z = pts[o + 2] + dz * rr;
+      cordPts[k3] = x; cordPts[k3 + 1] = y; cordPts[k3 + 2] = z;
+      const ex = eye[0] - x, ey = eye[1] - y, ez = eye[2] - z, el = Math.hypot(ex, ey, ez) || 1;
+      const lit = (0.2 + 0.8 * Math.min(1, Math.max(0, (dx * ex + dy * ey + dz * ez) / el * 0.8 + 0.5))) * j.k * 0.6;
+      const fade = Math.pow(1 - s, 0.8), w = Math.pow(s, 1.3);
+      let rad = r0 * 0.13 * (0.15 + 0.85 * Math.pow(1 - s, 1.1)), kk = lit * fade;
+      // keep far-away cords at least a pixel or so wide, dimming them to match
+      const zc = Math.max(0.05, -ex * fwd[0] - ey * fwd[1] - ez * fwd[2]), minR = zc / pxScale * 0.7;
+      if (rad < minR) { kk *= rad / minR; rad = minR; }
+      cordRad[k] = rad;
+      cordCol[k3] = (col[0] + (tip[0] - col[0]) * w) * kk;
+      cordCol[k3 + 1] = (col[1] + (tip[1] - col[1]) * w) * kk;
+      cordCol[k3 + 2] = (col[2] + (tip[2] - col[2]) * w) * kk;
+    }
+    // a thin tube round that line, with its own twist-free frame
+    cordRoom(m * (CORD_SIDES + 1));
+    const start = ncv;
+    let fx = braidP[0], fy = braidP[1], fz = braidP[2];
+    for (let k = 0; k < m; k++) {
+      const k3 = k * 3, a = (k > 0 ? k - 1 : 0) * 3, b = (k < m - 1 ? k + 1 : m - 1) * 3;
+      let tx = cordPts[a] - cordPts[b], ty = cordPts[a + 1] - cordPts[b + 1], tz = cordPts[a + 2] - cordPts[b + 2];
+      const tl = Math.hypot(tx, ty, tz) || 1; tx /= tl; ty /= tl; tz /= tl;
+      const dp = fx * tx + fy * ty + fz * tz;
+      fx -= tx * dp; fy -= ty * dp; fz -= tz * dp;
+      const fl = Math.hypot(fx, fy, fz) || 1; fx /= fl; fy /= fl; fz /= fl;
+      const gx = ty * fz - tz * fy, gy = tz * fx - tx * fz, gz = tx * fy - ty * fx;
+      for (let q = 0; q <= CORD_SIDES; q++) {
+        const th = q / CORD_SIDES * TAU, c1 = Math.cos(th), s1 = Math.sin(th);
+        const nx = fx * c1 + gx * s1, ny = fy * c1 + gy * s1, nz = fz * c1 + gz * s1, v = ncv * CORD_STRIDE, rad = cordRad[k];
+        CV[v] = cordPts[k3] + nx * rad; CV[v + 1] = cordPts[k3 + 1] + ny * rad; CV[v + 2] = cordPts[k3 + 2] + nz * rad;
+        CV[v + 3] = nx; CV[v + 4] = ny; CV[v + 5] = nz;
+        CV[v + 6] = cordCol[k3]; CV[v + 7] = cordCol[k3 + 1]; CV[v + 8] = cordCol[k3 + 2];
+        ncv++;
+      }
+    }
+    cords.push(start, m);
+  }
+  // a faint glow through the middle gives the braid some body
+  ribbon(pts, n, r0 * 0.85, 0.1, 1.1, 1.0, col);
+}
+
+function ribbon(pts, n, w0, inten, wPow, aPow, tint) {
+  if (n < 2) return;
+  ribbonRoom(n * 2);
+  const start = nv;
+  let sx = basis[0], sy = basis[1], sz = basis[2];
+  for (let i = 0; i < n; i++) {
+    const o = i * 6, px = pts[o], py = pts[o + 1], pz = pts[o + 2];
+    const a = (i > 0 ? i - 1 : 0) * 6, b = (i < n - 1 ? i + 1 : n - 1) * 6;
+    const tx = pts[a] - pts[b], ty = pts[a + 1] - pts[b + 1], tz = pts[a + 2] - pts[b + 2];
+    const cx = eye[0] - px, cy = eye[1] - py, cz = eye[2] - pz;
+    const qx = ty * cz - tz * cy, qy = tz * cx - tx * cz, qz = tx * cy - ty * cx;
+    const ql = Math.hypot(qx, qy, qz);
+    if (ql > 1e-9) {
+      // keep the side vector from flipping between neighbours, which would fold the strip into spikes
+      let nx = qx / ql, ny = qy / ql, nz = qz / ql;
+      if (i > 0 && nx * sx + ny * sy + nz * sz < 0) { nx = -nx; ny = -ny; nz = -nz; }
+      sx = nx; sy = ny; sz = nz;
+    }
+    const fall = 1 - i / (n - 1);
+    let w = w0 * (Math.pow(fall, wPow) * 0.92 + 0.08);
+    let k = inten * Math.pow(fall, aPow);
+    const z = -cx * fwd[0] - cy * fwd[1] - cz * fwd[2];
+    const minW = Math.max(z, 0.05) / pxScale * 0.8;
+    if (w < minW) { k *= w / minW; w = minW; }
+    const cs = tint || pts, co = tint ? 0 : o + 3;
+    const r = cs[co] * k, g = cs[co + 1] * k, bb = cs[co + 2] * k;
+    let v = nv * 7;
+    RV[v] = px + sx * w; RV[v + 1] = py + sy * w; RV[v + 2] = pz + sz * w; RV[v + 3] = r; RV[v + 4] = g; RV[v + 5] = bb; RV[v + 6] = 1;
+    v += 7;
+    RV[v] = px - sx * w; RV[v + 1] = py - sy * w; RV[v + 2] = pz - sz * w; RV[v + 3] = r; RV[v + 4] = g; RV[v + 5] = bb; RV[v + 6] = -1;
+    nv += 2;
+  }
+  strips.push(start, n * 2);
+}
+
+// Grains shed along a trail, one per history sample, jittered across the trail's width and
+// spreading as they age. They are fixed per sample, so the same grains ride the trail and the
+// texture doesn't crawl. A few of them twinkle. Together they give the grainy, glittery look.
+function glitter(L, n, width, size, inten, t) {
+  const pts = L.pts, G = L.ptsG;
+  for (let i = 1; i < n; i++) {
+    const g = i * 4, rnd = G[g + 3], s = i / (n - 1), o = i * 6;
+    const sp = width * (0.6 + 1.6 * s);
+    const f = rnd * 7.31 - Math.floor(rnd * 7.31);
+    const tw = rnd < 0.2 ? 0.3 + 1.7 * Math.pow(0.5 + 0.5 * Math.sin(t * (6 + 30 * rnd) + rnd * 97), 4) : 1;
+    const k = inten * Math.pow(1 - s, 1.1) * (0.45 + 1.1 * f) * tw;
+    const r = pts[o + 3], gg = pts[o + 4], b = pts[o + 5];
+    spr(pts[o] + G[g] * sp, pts[o + 1] + G[g + 1] * sp, pts[o + 2] + G[g + 2] * sp, size * (1 - 0.35 * s),
+      (r + (1 - r) * 0.25) * k, (gg + (1 - gg) * 0.25) * k, (b + (1 - b) * 0.25) * k, 6);
+  }
+}
+
+function headGlow(p, col, core, halo, aura, coreK, haloK, auraK, whiten) {
+  const wr = col[0] + (1 - col[0]) * whiten, wg = col[1] + (1 - col[1]) * whiten, wb = col[2] + (1 - col[2]) * whiten;
+  spr(p[0], p[1], p[2], core, wr * coreK, wg * coreK, wb * coreK, 7);
+  spr(p[0], p[1], p[2], halo, col[0] * haloK, col[1] * haloK, col[2] * haloK, 3.2);
+  spr(p[0], p[1], p[2], aura, col[0] * auraK, col[1] * auraK, col[2] * auraK, 2.2);
+}
+
+function buildLight(L, t) {
+  const trailMul = settings.trail;
+  const n = L.gather(Math.max(4, Math.round(KIND[L.kind].trail * trailMul)));
+  const pts = L.pts;
+  switch (L.kind) {
+    case 'spark': {
+      if (settings.glitter) {
+        ribbon(pts, n, 0.16, 0.85, 0.7, 1.3);
+        glitter(L, n, 0.16, 0.065, 1.25, t);
+      } else ribbon(pts, n, 0.16, 1.5, 0.7, 1.3);
+      const flick = 0.88 + 0.12 * Math.sin(t * 23 + L.ph[0] * 10);
+      headGlow(L.p, L.col, 0.22, 0.95, 3.0, 2.6 * flick, 0.6, 0.06, 0.6);
+      break;
+    }
+    case 'comet': {
+      if (settings.glitter) {
+        ribbon(pts, n, 0.3, 0.8, 0.5, 1.6);
+        glitter(L, n, 0.3, 0.09, 0.9, t);
+      } else ribbon(pts, n, 0.3, 1.1, 0.5, 1.6);
+      const hc = L.col, tc = L.tail;
+      for (let i = 3; i < n; i += 3) {
+        const s = i / (n - 1), o = i * 6;
+        const cr = hc[0] + (tc[0] - hc[0]) * s, cg = hc[1] + (tc[1] - hc[1]) * s, cb = hc[2] + (tc[2] - hc[2]) * s;
+        // a string of distinct puffs, swelling and fading down the tail
+        const kp = 0.42 * Math.pow(1 - s, 1.5);
+        spr(pts[o], pts[o + 1], pts[o + 2], 0.35 + 1.3 * s, cr * kp, cg * kp, cb * kp, 3.2);
+        if (i % 6 === 0) { const ks = 0.07 * (1 - s); spr(pts[o], pts[o + 1], pts[o + 2], 1 + 2.6 * s, cr * ks, cg * ks, cb * ks, 2); }
+      }
+      headGlow(L.p, hc, 0.45, 2.0, 6, 3.0, 0.75, 0.07, 0.65);
+      break;
+    }
+    case 'jelly': {
+      const pink = L.col, blue = L.tail;
+      // ring frame perpendicular to travel
+      const d = L.dir;
+      let ux = d[1] * 0.3 - d[2] * 1.0, uy = d[2] * 0.2 - d[0] * 0.3, uz = d[0] * 1.0 - d[1] * 0.2;
+      let l = Math.hypot(ux, uy, uz) || 1; ux /= l; uy /= l; uz /= l;
+      let vx = d[1] * uz - d[2] * uy, vy = d[2] * ux - d[0] * uz, vz = d[0] * uy - d[1] * ux;
+      const r = 0.85 * (1 + 0.15 * Math.sin(L.pulse));
+      const K = PETALS, ringPh = L.ringPh;
+      for (let k = 0; k < K; k++) {
+        const a = ringPh + k * TAU / K, ca = Math.cos(a) * r, sa = Math.sin(a) * r, bob = 0.12 * Math.sin(L.pulse + k);
+        const x = L.p[0] + ux * ca + vx * sa + d[0] * bob, y = L.p[1] + uy * ca + vy * sa + d[1] * bob, z = L.p[2] + uz * ca + vz * sa + d[2] * bob;
+        // a ring of bright beads with hot, near-white centres, leaving the middle dark
+        spr(x, y, z, 0.34, pink[0] * 2.8, pink[1] * 2.8, pink[2] * 2.8, 4);
+        spr(x, y, z, 0.12, 1.6 + pink[0], 1.2 + pink[1], 1.4 + pink[2], 6);
+        spr(x, y, z, 0.75, pink[0] * 0.26, pink[1] * 0.26, pink[2] * 0.26, 3);
+      }
+      // a soft glow round the whole ring joins the beads into the original's pink "O"
+      for (let k = 0; k < 24; k++) {
+        const a = ringPh + k * TAU / 24, ca = Math.cos(a) * r, sa = Math.sin(a) * r;
+        spr(L.p[0] + ux * ca + vx * sa, L.p[1] + uy * ca + vy * sa, L.p[2] + uz * ca + vz * sa, 0.22, pink[0] * 0.55, pink[1] * 0.55, pink[2] * 0.55, 3);
+      }
+      // tail: a braid of round cords, cut to a fixed length
+      const want = JELLY_TAIL * JELLY_HEAD_W * settings.trail / DEFAULTS.trail;
+      let nt = n, run = 0;
+      for (let i = 1; i < n; i++) {
+        run += Math.hypot(pts[i * 6] - pts[i * 6 - 6], pts[i * 6 + 1] - pts[i * 6 - 5], pts[i * 6 + 2] - pts[i * 6 - 4]);
+        if (run >= want) { nt = i + 1; break; }
+      }
+      // nearly as wide as the ring where it leaves the head
+      braid(L, nt, r * 0.85, blue, ux, uy, uz);
+      break;
+    }
+    case 'curly': {
+      // several fast strands with green heads, their red trails interlocking
+      scratch[0] = 0.55; scratch[1] = 1; scratch[2] = 0.35;
+      const want = Math.max(4, Math.round(KIND.curly.trail * trailMul));
+      for (const S of L.subs) {
+        const m = L.gatherSub(S, want);
+        ribbon(S.pts, m, 0.07, 1.2, 0.5, 0.9);
+        // a wide, deep-red glow round each strand
+        ribbon(S.pts, m, 0.28, 0.32, 0.5, 1.0, SCRIBBLE_GLOW);
+        headGlow(S.p, scratch, 0.2, 1.0, 2.6, 2.4, 0.5, 0.06, 0.4);
+      }
+      break;
+    }
+  }
+}
+
+function buildDust() {
+  const H2 = DUST_H * 2;
+  for (let i = 0; i < DUST_N; i++) {
+    let qx = dust[i * 3] - eye[0], qy = dust[i * 3 + 1] - eye[1], qz = dust[i * 3 + 2] - eye[2];
+    qx = ((qx + DUST_H) % H2 + H2) % H2 - DUST_H;
+    qy = ((qy + DUST_H) % H2 + H2) % H2 - DUST_H;
+    qz = ((qz + DUST_H) % H2 + H2) % H2 - DUST_H;
+    const d = Math.hypot(qx, qy, qz);
+    let f = (DUST_H - 5 - d) / 25; f = f < 0 ? 0 : f > 1 ? 1 : f;
+    if (f <= 0) continue;
+    const k = 0.9 * f * f;
+    spr(eye[0] + qx, eye[1] + qy, eye[2] + qz, 0.05, 0.6 * k, 0.6 * k, 0.75 * k, 4);
+  }
+}
+
+// ---------------------------------------------------------------- render
+function render(t) {
+  resize();
+  const aspect = W / H;
+  const base = 55 * Math.PI / 180;
+  const fovy = aspect >= 1 ? base : Math.min(1.75, 2 * Math.atan(Math.tan(base / 2) / aspect));
+  perspective(proj, fovy, aspect, 0.1, 4000);
+  lookAt(view, basis, cam.eye, cam.look, cam.up);
+  fwd[0] = -basis[6]; fwd[1] = -basis[7]; fwd[2] = -basis[8];
+  pxScale = proj[5] * H / 2;
+
+  ns = 0; nv = 0; strips.length = 0; ncv = 0; cords.length = 0;
+  for (const L of lights) buildLight(L, t);
+  if (settings.dust) buildDust();
+
+  gl.bindFramebuffer(gl.FRAMEBUFFER, hdrFB);
+  gl.viewport(0, 0, W, H);
+  gl.clearColor(0, 0, 0, 1);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.ONE, gl.ONE);
+
+  // sky
+  if (settings.nebula > 0) {
+    gl.useProgram(P.sky.p);
+    gl.bindVertexArray(emptyVAO);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_CUBE_MAP, nebTex);
+    gl.uniform1i(P.sky.u.u_neb, 0);
+    gl.uniformMatrix3fv(P.sky.u.u_rot, false, basis);
+    gl.uniform2f(P.sky.u.u_tan, Math.tan(fovy / 2) * aspect, Math.tan(fovy / 2));
+    gl.uniform1f(P.sky.u.u_k, 0.75 * settings.nebula);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  // stars
+  if (settings.stars) {
+    viewRot.set(view); viewRot[12] = 0; viewRot[13] = 0; viewRot[14] = 0;
+    mul4(rotProj, proj, viewRot);
+    gl.useProgram(P.star.p);
+    gl.bindVertexArray(starVAO);
+    gl.uniformMatrix4fv(P.star.u.u_rp, false, rotProj);
+    gl.uniform1f(P.star.u.u_px, Math.max(1, H / 900));
+    gl.uniform1f(P.star.u.u_k, 1);
+    gl.drawArrays(gl.POINTS, 0, STAR_N);
+  }
+
+  // ribbons
+  if (nv) {
+    gl.useProgram(P.ribbon.p);
+    gl.bindVertexArray(ribbonVAO);
+    gl.bindBuffer(gl.ARRAY_BUFFER, ribbonBuf);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, RV, 0, nv * 7);
+    gl.uniformMatrix4fv(P.ribbon.u.u_view, false, view);
+    gl.uniformMatrix4fv(P.ribbon.u.u_proj, false, proj);
+    gl.uniform1f(P.ribbon.u.u_gain, settings.glow);
+    for (let i = 0; i < strips.length; i += 2) gl.drawArrays(gl.TRIANGLE_STRIP, strips[i], strips[i + 1]);
+  }
+
+  // jellyfish braid cords
+  if (cords.length) {
+    gl.useProgram(P.cord.p);
+    gl.bindVertexArray(cordVAO);
+    gl.bindBuffer(gl.ARRAY_BUFFER, cordBufGL);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, CV, 0, ncv * CORD_STRIDE);
+    gl.uniformMatrix4fv(P.cord.u.u_view, false, view);
+    gl.uniformMatrix4fv(P.cord.u.u_proj, false, proj);
+    gl.uniform3f(P.cord.u.u_eye, eye[0], eye[1], eye[2]);
+    gl.uniform1f(P.cord.u.u_gain, settings.glow);
+    const stride = CORD_STRIDE * 4;
+    for (let i = 0; i < cords.length; i += 2) {
+      const off = cords[i] * stride;
+      gl.vertexAttribPointer(0, 3, gl.FLOAT, false, stride, off);
+      gl.vertexAttribPointer(1, 3, gl.FLOAT, false, stride, off + 12);
+      gl.vertexAttribPointer(2, 3, gl.FLOAT, false, stride, off + 24);
+      gl.drawElements(gl.TRIANGLES, (cords[i + 1] - 1) * CORD_SIDES * 6, gl.UNSIGNED_SHORT, 0);
+    }
+  }
+
+  // sprites
+  if (ns) {
+    gl.useProgram(P.sprite.p);
+    gl.bindVertexArray(spriteVAO);
+    gl.bindBuffer(gl.ARRAY_BUFFER, spriteBuf);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, S, 0, ns * 8);
+    gl.uniformMatrix4fv(P.sprite.u.u_view, false, view);
+    gl.uniformMatrix4fv(P.sprite.u.u_proj, false, proj);
+    gl.uniform1f(P.sprite.u.u_pxScale, pxScale);
+    gl.uniform1f(P.sprite.u.u_minPx, Math.max(1, H / 1100));
+    gl.uniform1f(P.sprite.u.u_gain, settings.glow);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, ns);
+  }
+
+  // tone map to screen
+  gl.disable(gl.BLEND);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, W, H);
+  gl.useProgram(P.tone.p);
+  gl.bindVertexArray(emptyVAO);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, hdrTex);
+  gl.uniform1i(P.tone.u.u_tex, 0);
+  gl.uniform1f(P.tone.u.u_exp, 1.2);
+  gl.uniform1i(P.tone.u.u_hdr, hdrOK ? 1 : 0);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+
+// ---------------------------------------------------------------- loop
+let simTime = 0;
+let last = performance.now();
+let fpsAcc = 0, fpsN = 0, fps = 60, statT = 0;
+const statsEl = $('stats');
+function frame(now) {
+  if (window.TV_FPS && now - last < 1000 / window.TV_FPS - 3) { requestAnimationFrame(frame); return; }
+  const real = Math.min(0.05, Math.max(0, (now - last) / 1000));
+  last = now;
+  const dt = real * settings.speed;
+  simTime += dt;
+  for (const L of lights) L.update(dt, simTime);
+  updateCamera(dt, simTime, false);
+  render(simTime);
+  fpsAcc += real; fpsN++;
+  statT += real;
+  if (statT > 0.5 && !panel.hidden) {
+    fps = Math.round(fpsN / Math.max(fpsAcc, 1e-3));
+    fpsAcc = 0; fpsN = 0; statT = 0;
+    statsEl.textContent = `${lights.length} lights · ${(ns + nv / 2).toLocaleString()} particles · ${fps} fps`;
+  }
+  requestAnimationFrame(frame);
+}
+
+// ---------------------------------------------------------------- UI
+const panel = $('panel'), gear = $('gear');
+const fmt = { count: (v) => String(v), speed: (v) => v.toFixed(2) + '×', trail: (v) => v.toFixed(2) + '×', glow: (v) => v.toFixed(2), nebula: (v) => v.toFixed(2) };
+const kindBoxes = { spark: 'kSpark', jelly: 'kJelly', curly: 'kCurly', comet: 'kComet' };
+function syncUI() {
+  for (const k of Object.keys(fmt)) { $(k).value = settings[k]; $(k + 'Out').textContent = fmt[k](+settings[k]); }
+  for (const [k, id] of Object.entries(kindBoxes)) $(id).checked = !!settings[k];
+  $('stars').checked = !!settings.stars;
+  $('dust').checked = !!settings.dust;
+  $('glitter').checked = !!settings.glitter;
+  $(settings.cam === 'drift' ? 'camDrift' : 'camFollow').checked = true;
+}
+for (const k of Object.keys(fmt)) {
+  $(k).addEventListener('input', (e) => {
+    settings[k] = k === 'count' ? parseInt(e.target.value, 10) : parseFloat(e.target.value);
+    $(k + 'Out').textContent = fmt[k](settings[k]);
+    if (k === 'count') rebuildLights(3);
+    save();
+  });
+}
+for (const [k, id] of Object.entries(kindBoxes)) {
+  $(id).addEventListener('change', (e) => {
+    settings[k] = e.target.checked;
+    if (!Object.keys(kindBoxes).some((x) => settings[x])) { settings.spark = true; $('kSpark').checked = true; }
+    rebuildLights(3);
+    save();
+  });
+}
+$('stars').addEventListener('change', (e) => { settings.stars = e.target.checked; save(); });
+$('dust').addEventListener('change', (e) => { settings.dust = e.target.checked; save(); });
+$('glitter').addEventListener('change', (e) => { settings.glitter = e.target.checked; save(); });
+document.querySelectorAll('input[name="cam"]').forEach((el) => el.addEventListener('change', (e) => { settings.cam = e.target.value; save(); }));
+$('reset').addEventListener('click', () => { settings = { ...DEFAULTS }; syncUI(); rebuildLights(3); save(); });
+
+function setPanel(open) {
+  panel.hidden = !open;
+  gear.setAttribute('aria-expanded', String(open));
+  gear.setAttribute('aria-label', open ? 'Close settings' : 'Open settings');
+  wake();
+}
+gear.addEventListener('click', () => setPanel(panel.hidden));
+$('close').addEventListener('click', () => { setPanel(false); gear.focus(); });
+
+let idleTimer = 0;
+function wake() {
+  document.body.classList.remove('idle');
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => { if (panel.hidden) document.body.classList.add('idle'); }, 4000);
+}
+let wakeLock = null;
+function holdScreen() {
+  if (wakeLock || !navigator.wakeLock || document.visibilityState !== 'visible') return;
+  navigator.wakeLock.request('screen').then((l) => { wakeLock = l; l.addEventListener('release', () => { wakeLock = null; }); }).catch(() => {});
+}
+document.addEventListener('visibilitychange', holdScreen);
+addEventListener('pointermove', wake, { passive: true });
+addEventListener('pointerdown', () => { holdScreen(); }, { passive: true });
+
+canvas.addEventListener('pointerdown', () => {
+  const wasIdle = document.body.classList.contains('idle');
+  if (!panel.hidden) { setPanel(false); return; }
+  wake();
+  if (!wasIdle && settings.cam === 'follow') retarget();
+});
+
+function toggleFullscreen() {
+  const d = document;
+  if (d.fullscreenElement) { d.exitFullscreen && d.exitFullscreen().catch(() => {}); return; }
+  const el = d.documentElement;
+  const req = el.requestFullscreen || el.webkitRequestFullscreen;
+  if (req) { try { const p = req.call(el); if (p && p.catch) p.catch(() => {}); } catch (e) {} }
+}
+addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const inPanel = panel.contains(document.activeElement);
+  const k = e.key.toLowerCase();
+  if (k === 's') { setPanel(panel.hidden); }
+  else if (k === 'f') { toggleFullscreen(); }
+  else if (k === 'h') { document.body.classList.toggle('hud-off'); }
+  else if (k === 'escape' && !panel.hidden) { setPanel(false); gear.focus(); }
+  else if ((k === ' ' || k === 'n') && !inPanel && document.activeElement !== gear) { e.preventDefault(); if (settings.cam === 'follow') retarget(); }
+  else return;
+  wake();
+});
+
+// ---------------------------------------------------------------- start
+syncUI();
+resize();
+simTime = 6;
+rebuildLights(5);
+// open on the light nearest the middle of the swarm so the first frame is busy
+centroid(scratch);
+cam.target = lights.reduce((best, L, i) => {
+  const d = Math.hypot(L.c[0] - scratch[0], L.c[1] - scratch[1], L.c[2] - scratch[2]);
+  return d < best.d ? { i, d } : best;
+}, { i: 0, d: Infinity }).i;
+cam.next = rand(6, 10);
+cam.dist = 13;
+updateCamera(0, simTime, true);
+for (let i = 0; i < 60; i++) updateCamera(1 / 30, simTime + i / 30, false);
+wake();
+requestAnimationFrame((now) => { last = now; frame(now); });
+})();
+</script>
+</body>
+</html>
